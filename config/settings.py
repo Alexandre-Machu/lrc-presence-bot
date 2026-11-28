@@ -10,6 +10,8 @@ DISCORD_TOKEN = os.getenv('DISCORD_TOKEN')
 CHANNEL_ID = int(os.getenv('CHANNEL_ID', '0'))
 GUILD_ID = int(os.getenv('GUILD_ID', '948537493593129011'))
 TIMEZONE = ZoneInfo('Europe/Paris')
+# Rôle donné aux « Présent » du jour (créé par le bot s'il n'existe pas), pour pouvoir les taguer
+PRESENT_ROLE_NAME = os.getenv('PRESENT_ROLE_NAME', 'Présent ce soir')
 GOOGLE_SPREADSHEET_ID = os.getenv(
     'GOOGLE_SPREADSHEET_ID',
     '1ecdJx1pxESoC55OmImhTw3fTgfM6zUhc0GSHiucUEmk',

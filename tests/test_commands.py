@@ -79,12 +79,45 @@ class FakeChannel:
         return SimpleNamespace(id=4242)
 
 
+class FakeRole:
+    def __init__(self, name):
+        self.name, self.members = name, []
+
+
+class FakeGuild:
+    """Serveur minimal : membres (dict id -> membre) et rôles."""
+
+    def __init__(self, members=None):
+        self.members_by_id = members or {}
+        self.roles = []
+        self.created = 0
+        self.fetch_member = None
+
+    def get_member(self, i):
+        return self.members_by_id.get(i)
+
+    async def create_role(self, name, **kw):
+        self.created += 1
+        role = FakeRole(name)
+        self.roles.append(role)
+        return role
+
+
+class RoleMember:
+    """Membre qui sait recevoir / perdre un rôle."""
+
+    def __init__(self, uid):
+        self.id = uid
+
+    async def add_roles(self, role, reason=None):
+        role.members.append(self)
+
+    async def remove_roles(self, role, reason=None):
+        role.members.remove(self)
+
+
 def make_interaction(user, members=None, channel=None):
-    members = members or {}
-    guild = SimpleNamespace(
-        get_member=lambda i: members.get(i),
-        fetch_member=None,
-    )
+    guild = FakeGuild(members)
     return SimpleNamespace(
         user=user, guild=guild, channel=channel or FakeChannel(),
         response=FakeResponse(), followup=FakeFollowup(),
@@ -881,3 +914,54 @@ def test_data_gaps():
     assert history_utils.data_gaps(h, since, until) == [(since, date(2026, 10, 11))]
     assert history_utils.data_gaps(h, date(2026, 10, 1), until) == []   # moins de 14 jours : pas de note
     assert history_utils.data_gaps({}, since, until) == []
+
+
+# ---------------------------------------------------------------- rôle des présents
+
+def test_present_role_follows_presence():
+    async def go():
+        cog = new_presence()
+        _, kids = view_children(cog)
+        alice, bob = RoleMember(1), RoleMember(2)
+        guild = FakeGuild({1: alice, 2: bob})
+
+        async def choose(user_id, value):
+            inter = make_interaction(member(user_id))
+            inter.guild = guild
+            await select(kids["PresenceSelect"], value).callback(inter)
+
+        await choose(1, "present")
+        assert guild.created == 1
+        role = guild.roles[0]
+        assert role.name == presence_cog.PRESENT_ROLE_NAME and role.members == [alice]
+        await choose(2, "maybe")                     # « Ne sait pas » : pas de rôle
+        assert role.members == [alice]
+        await choose(2, "present")
+        assert set(role.members) == {alice, bob}
+        await choose(1, "absent")                    # passe absent : rôle retiré
+        assert role.members == [bob]
+        assert guild.created == 1                    # le rôle existant est réutilisé
+
+        # nouveau jour : le message de 8h vide le rôle
+        channel = FakeChannel()
+        channel.guild = guild
+        await cog.send_presence_message(channel)
+        assert role.members == []
+    run(go())
+
+
+def test_present_role_failure_does_not_break_presence():
+    async def go():
+        cog = new_presence()
+        _, kids = view_children(cog)
+        guild = FakeGuild({1: RoleMember(1)})
+
+        async def forbidden(name, **kw):
+            raise presence_cog.discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions")
+        guild.create_role = forbidden
+        inter = make_interaction(member(1))
+        inter.guild = guild
+        await select(kids["PresenceSelect"], "present").callback(inter)
+        assert cog.state.presence == {"1": "Présent"}
+        assert last(inter)[0] == "edit_message"      # le message a bien été mis à jour
+    run(go())

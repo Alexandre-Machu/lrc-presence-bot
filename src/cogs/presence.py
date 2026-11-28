@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from config.settings import (
-    CHANNEL_ID, GAMES, GOOGLE_CREDENTIALS_FILE, GOOGLE_SPREADSHEET_ID, GUILD_ID, TIMEZONE,
+    CHANNEL_ID, GAMES, GOOGLE_CREDENTIALS_FILE, GOOGLE_SPREADSHEET_ID, GUILD_ID, PRESENT_ROLE_NAME, TIMEZONE,
 )
 from cogs.birthdays import BIRTHDAY_PREFIX
 from utils.absences import absent_on, load_absences, load_weekly, purge_past, save_absences, weekly_absent_on
@@ -243,6 +243,47 @@ class Presence(commands.Cog):
     async def refresh(self, interaction: discord.Interaction):
         """Répond à l'interaction en éditant directement le message qui porte le menu."""
         await interaction.response.edit_message(embed=self.build_embed(), view=PresenceView(self))
+        await self.sync_present_role(interaction.guild)
+
+    # ---- rôle des présents
+
+    async def get_present_role(self, guild):
+        role = discord.utils.get(guild.roles, name=PRESENT_ROLE_NAME)
+        if role is None:
+            try:
+                role = await guild.create_role(
+                    name=PRESENT_ROLE_NAME, mentionable=True, colour=discord.Colour.green(),
+                    reason="Rôle des présents du jour (bot LRC)",
+                )
+                log.info("Rôle « %s » créé", PRESENT_ROLE_NAME)
+            except discord.HTTPException as e:
+                log.error("Création du rôle « %s » impossible (permission « Gérer les rôles » ?) : %s",
+                          PRESENT_ROLE_NAME, e)
+                return None
+        return role
+
+    async def sync_present_role(self, guild):
+        """Le rôle des présents suit exactement les « Présent » du jour (ajouté / retiré au besoin)."""
+        if guild is None:
+            return
+        role = await self.get_present_role(guild)
+        if role is None:
+            return
+        wanted = {uid for uid, s in self.state.presence.items() if s == ST_PRESENT}
+        current = {str(m.id) for m in role.members}
+        for uid in sorted(current | wanted):
+            if (uid in wanted) == (uid in current):
+                continue
+            member = guild.get_member(int(uid))
+            if member is None:
+                continue
+            try:
+                if uid in wanted:
+                    await member.add_roles(role, reason="Présent ce soir")
+                else:
+                    await member.remove_roles(role, reason="Plus présent ce soir")
+            except discord.HTTPException as e:
+                log.error("Rôle des présents pour %s : %s (le rôle du bot doit être au-dessus)", uid, e)
 
     async def hint_presence_needed(self, interaction: discord.Interaction):
         await interaction.followup.send(
@@ -260,6 +301,7 @@ class Presence(commands.Cog):
             await message.edit(embed=self.build_embed(), view=PresenceView(self))
         except discord.NotFound:
             pass
+        await self.sync_present_role(channel.guild)
 
     # ---- messages
 
@@ -304,6 +346,7 @@ class Presence(commands.Cog):
         message = await channel.send(embed=self.build_embed(), view=PresenceView(self))
         self.state.message_id = message.id
         self.state.save()
+        await self.sync_present_role(getattr(channel, "guild", None))  # nouveau jour : le rôle est vidé
         return message
 
     def mark_absent_today(self, uid):

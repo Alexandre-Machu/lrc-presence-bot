@@ -8,7 +8,7 @@ from discord.ext import commands
 
 from config.settings import GUILD_ID
 
-VERSION = "V1.11.3"
+VERSION = "V1.12.0"
 
 # Une seule source de vérité : le guide ET le test qui vérifie que chaque commande existe
 GUIDE_SECTIONS = [
@@ -16,6 +16,7 @@ GUIDE_SECTIONS = [
         "Le message du jour (8h00) a 3 menus : **présence**, **heure d'arrivée**, **jeux**.",
         "Heure d'arrivée : choisis un créneau (19h30 → 23h00) ou **✏️ Entrer manuellement** pour taper ton heure, ex `21:40`.",
         "Si tu es ❓ *Ne sait pas*, l'heure choisie devient « pas avant ».",
+        "✅ *Présent* te donne le rôle **@Présent ce soir** (retiré si tu changes d'avis, vidé chaque matin) : tague-le pour appeler tout le monde.",
     ]),
     ("📅 Absences", [
         "📅 **Mes absences** (bouton sous le message) ou `/lrcabsence` : calendrier cliquable.",
